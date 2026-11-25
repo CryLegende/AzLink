@@ -1,6 +1,7 @@
 package com.azuriom.azlink.common.users;
 
 import com.azuriom.azlink.common.AzLinkPlugin;
+import com.azuriom.azlink.common.command.MoneyReason;
 import com.azuriom.azlink.common.data.UserInfo;
 
 import java.util.Map;
@@ -26,7 +27,14 @@ public class UserManager {
     }
 
     public CompletableFuture<UserInfo> editMoney(UserInfo user, MoneyAction action, double amount) {
-        return this.plugin.getHttpClient().editMoney(user, action.toString(), amount)
+        return editMoney(user, action, amount, null);
+    }
+
+    /**
+     * Edit the money of a user and tell the website why, in the {@code reason} and {@code caller} fields of the request.
+     */
+    public CompletableFuture<UserInfo> editMoney(UserInfo user, MoneyAction action, double amount, MoneyReason reason) {
+        return this.plugin.getHttpClient().editMoney(user, action.toString(), amount, reason)
                 .thenApply(result -> {
                     user.setMoney(result.getNewBalance());
                     return user;

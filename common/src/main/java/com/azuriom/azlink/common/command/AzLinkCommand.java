@@ -151,11 +151,12 @@ public class AzLinkCommand {
         MoneyAction action;
 
         if (args.length < 4 || (action = MoneyAction.fromString(args[1])) == null) {
-            sender.sendMessage(TextComponent.text("Usage: /azlink money <add|remove|set> <player> <amount>", TextColor.RED));
+            sender.sendMessage(TextComponent.text("Usage: /azlink money <add|remove|set> <player> <amount> [reason]", TextColor.RED));
             return;
         }
 
         double amount = Double.parseDouble(args[3]);
+        MoneyReason reason = MoneyReason.of(sender, args);
         Optional<UserInfo> user = this.plugin.getUserManager().getUserByName(args[2]);
 
         if (amount <= 0) {
@@ -164,7 +165,7 @@ public class AzLinkCommand {
         }
 
         if (user.isPresent()) {
-            editMoney(sender, user.get(), action, amount);
+            editMoney(sender, user.get(), action, amount, reason);
             return;
         }
 
@@ -182,7 +183,7 @@ public class AzLinkCommand {
             Optional<UserInfo> fetchedUser = this.plugin.getUserManager().getUserByName(name);
 
             if (fetchedUser.isPresent()) {
-                editMoney(sender, fetchedUser.get(), moneyAction, amount);
+                editMoney(sender, fetchedUser.get(), moneyAction, amount, reason);
             } else {
                 sendUnknownPlayer(sender, name);
             }
@@ -203,8 +204,8 @@ public class AzLinkCommand {
         sender.sendMessage(TextComponent.text("Unable to find player '" + name + "', please try again in few seconds or use '/azlink fetch'.", TextColor.RED));
     }
 
-    private void editMoney(CommandSender sender, UserInfo user, MoneyAction action, double amount) {
-        this.plugin.getUserManager().editMoney(user, action, amount)
+    private void editMoney(CommandSender sender, UserInfo user, MoneyAction action, double amount, MoneyReason reason) {
+        this.plugin.getUserManager().editMoney(user, action, amount, reason)
                 .thenAccept(u -> {
                     sender.sendMessage(TextComponent.text("Money has been edited successfully.", TextColor.GREEN));
                     sender.sendMessage(TextComponent.text("New balance: " + u.getMoney(), TextColor.GREEN));
@@ -229,7 +230,7 @@ public class AzLinkCommand {
         sender.sendMessage(TextComponent.text("- /azlink setup", TextColor.DARK_GRAY));
         sender.sendMessage(TextComponent.text("- /azlink port <port>", TextColor.DARK_GRAY));
         sender.sendMessage(TextComponent.text("- /azlink status", TextColor.DARK_GRAY));
-        sender.sendMessage(TextComponent.text("- /azlink money <add|remove|set> <player> <amount>", TextColor.DARK_GRAY));
+        sender.sendMessage(TextComponent.text("- /azlink money <add|remove|set> <player> <amount> [reason]", TextColor.DARK_GRAY));
     }
 
     private void setup(CommandSender sender, String url, String key) {

@@ -1,6 +1,7 @@
 package com.azuriom.azlink.common.http.client;
 
 import com.azuriom.azlink.common.AzLinkPlugin;
+import com.azuriom.azlink.common.command.MoneyReason;
 import com.azuriom.azlink.common.data.ServerData;
 import com.azuriom.azlink.common.data.UserInfo;
 import com.azuriom.azlink.common.data.WebsiteResponse;
@@ -63,9 +64,22 @@ public class HttpClient {
     }
 
     public CompletableFuture<EditMoneyResult> editMoney(UserInfo user, String action, double amount) {
+        return editMoney(user, action, amount, null);
+    }
+
+    public CompletableFuture<EditMoneyResult> editMoney(UserInfo user, String action, double amount, MoneyReason reason) {
         String endpoint = "/azlink/user/" + user.getId() + "/money/" + action;
         JsonObject params = new JsonObject();
         params.addProperty("amount", amount);
+
+        // Ignored by the website itself: kept for plugins which follow the money of the users
+        if (reason != null && reason.getText() != null) {
+            params.addProperty("reason", reason.getText());
+        }
+
+        if (reason != null && reason.getCaller() != null) {
+            params.addProperty("caller", reason.getCaller());
+        }
 
         return request(RequestMethod.POST, endpoint, params, EditMoneyResult.class);
     }
