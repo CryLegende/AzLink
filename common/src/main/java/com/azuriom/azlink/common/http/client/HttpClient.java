@@ -122,7 +122,7 @@ public class HttpClient {
             String info = status == 401 || status == 403
                     ? ". Try to do again the link command given on the admin panel." : "";
 
-            throw new IOException("Unexpected HTTP error " + status + info);
+            throw new HttpStatusException(status, "Unexpected HTTP error " + status + info);
         }
 
         if (status >= 300) {

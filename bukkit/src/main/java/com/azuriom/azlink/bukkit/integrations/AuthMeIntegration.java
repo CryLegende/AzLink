@@ -1,6 +1,7 @@
 package com.azuriom.azlink.bukkit.integrations;
 
 import com.azuriom.azlink.bukkit.AzLinkBukkitPlugin;
+import com.azuriom.azlink.common.http.client.HttpStatusException;
 import fr.xephi.authme.api.v3.AuthMeApi;
 import fr.xephi.authme.api.v3.AuthMePlayer;
 import fr.xephi.authme.datasource.DataSource;
@@ -84,7 +85,31 @@ public class AuthMeIntegration implements Listener {
                 .getHttpClient()
                 .registerUser(player.getName(), email, player.getUniqueId(), password, ip)
                 .exceptionally(ex -> {
-                    this.plugin.getLoggerAdapter().error("Unable to register " + player.getName(), ex);
+                    if (HttpStatusException.statusOf(ex) == 422) {
+                        // The website refuses a name or a game id it already knows: the player registered again
+                        // (unregistered by the staff, or a password reset), so only the password changes
+                        updateExistingUser(player, password);
+                    } else {
+                        this.plugin.getLoggerAdapter().error("Unable to register " + player.getName(), ex);
+                    }
+
+                    return null;
+                });
+    }
+
+    private void updateExistingUser(Player player, String password) {
+        this.plugin.getPlugin()
+                .getHttpClient()
+                .updatePassword(player.getUniqueId(), password)
+                .thenRun(() -> this.plugin.getLoggerAdapter().info(player.getName()
+                        + " already had a website account: its password was updated."))
+                .exceptionally(ex -> {
+                    if (HttpStatusException.statusOf(ex) == 422) {
+                        this.plugin.getLoggerAdapter().warn("Unable to register " + player.getName()
+                                + ": the name is already used on the website by another account.");
+                    } else {
+                        this.plugin.getLoggerAdapter().error("Unable to update password for " + player.getName(), ex);
+                    }
 
                     return null;
                 });
