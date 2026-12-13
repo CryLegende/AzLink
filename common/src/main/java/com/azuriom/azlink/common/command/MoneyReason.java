@@ -28,6 +28,26 @@ public final class MoneyReason {
         return new MoneyReason(text.isEmpty() ? null : text, findCaller(sender));
     }
 
+    /**
+     * The same reason followed by « (refund) », for the money given back after a payment which could not be completed.
+     */
+    public MoneyReason refund() {
+        return new MoneyReason(this.text != null ? this.text + " (refund)" : "refund", this.caller);
+    }
+
+    /**
+     * A reason made of the given text (what follows the amount, without the options of {@code /azlink money take}).
+     */
+    static MoneyReason of(CommandSender sender, String text) {
+        String trimmed = text == null ? "" : text.trim();
+
+        return new MoneyReason(trimmed.isEmpty() ? null : trimmed, findCaller(sender));
+    }
+
+    public static MoneyReason ofText(String text, String caller) {
+        return new MoneyReason(text, caller);
+    }
+
     public String getText() {
         return this.text;
     }

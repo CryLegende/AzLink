@@ -19,6 +19,22 @@ This plugin currently supports the following platforms:
 > [!NOTE]
 > Code for Fabric, Forge and NeoForge versions of AzLink is available in the [dev/mods branch](https://github.com/Azuriom/AzLink/tree/dev/mods).
 
+## SkyHand fork: paying an exact amount with `/azlink money take`
+
+```
+/azlink money take <player> <amount> [reason] [-then <command>] [-else <command>]
+```
+
+Takes exactly `<amount>` from the website balance (tokens) of the player, or nothing, and runs a console command depending on the result. It works from any menu or plugin which can run a console command, nothing in it is specific to one plugin.
+
+* The website never refuses a removal: it takes what the player has. AzLink reads the old and the new balance in the answer, and when less than the amount was taken it gives that part back at once (reason `<reason> (refund)`).
+* The payments of one player run one after the other, so two clicks at the same time can never both be paid with the same tokens.
+* `-then <command>`: run when the exact amount was taken. `-else <command>`: run when it was not (not enough tokens, unknown player, website unreachable). Both run in the console, on the main thread of the server, after the answer of the website. The reason stops at the first `-then` or `-else`; a command goes up to the next `-then` / `-else` or the end of the line.
+* When the website cannot be reached nothing is considered paid and the `-else` command runs. The server log says it clearly; a refund which fails is logged as `REFUND FAILED` with the player and the amount.
+* The sender of the command gets the result in the console, like the other `money` actions.
+
+Example from a menu: `[console] azlink money take %player_name% 10 Decoration chair -then shde give %player_name% chair -else tell %player_name% Not enough tokens`
+
 ## Setup
 
 ### Download

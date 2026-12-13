@@ -13,9 +13,14 @@ public class UserManager {
 
     private final Map<String, UserInfo> usersByName = new ConcurrentHashMap<>();
     private final AzLinkPlugin plugin;
+    private final MoneyTaker moneyTaker;
 
     public UserManager(AzLinkPlugin plugin) {
         this.plugin = plugin;
+        this.moneyTaker = new MoneyTaker(
+                (user, action, amount, reason) -> plugin.getHttpClient().editMoney(user, action, amount, reason),
+                plugin::getLogger
+        );
     }
 
     public Optional<UserInfo> getUserByName(String name) {
@@ -39,6 +44,13 @@ public class UserManager {
                     user.setMoney(result.getNewBalance());
                     return user;
                 });
+    }
+
+    /**
+     * Take exactly {@code amount} from the user, or nothing: see {@link MoneyTaker}.
+     */
+    public CompletableFuture<MoneyTaker.Result> takeMoney(UserInfo user, double amount, MoneyReason reason) {
+        return this.moneyTaker.take(user, amount, reason);
     }
 
     /**

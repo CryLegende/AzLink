@@ -6,6 +6,7 @@ import com.azuriom.azlink.common.chat.TextComponent;
 import com.azuriom.azlink.common.data.UserInfo;
 import com.azuriom.azlink.common.network.NetworkBridge;
 import com.azuriom.azlink.common.users.MoneyAction;
+import com.azuriom.azlink.common.users.MoneyTaker;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -14,10 +15,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class AzLinkCommand {
 
     private static final List<String> COMPLETIONS = Arrays.asList("status", "setup", "fetch", "money", "port");
+
+    private static final String TAKE_USAGE = "Usage: /azlink money take <player> <amount> [reason] [-then <command>] [-else <command>]";
 
     protected final AzLinkPlugin plugin;
 
@@ -131,9 +135,15 @@ public class AzLinkCommand {
         }
 
         if (args.length == 2 && args[0].equalsIgnoreCase("money")) {
-            return Arrays.stream(MoneyAction.values())
-                    .map(Enum::toString)
+            return Stream.concat(Arrays.stream(MoneyAction.values()).map(Enum::toString), Stream.of("take"))
                     .filter(s -> startsWithIgnoreCase(s, args[1]))
+                    .collect(Collectors.toList());
+        }
+
+        if (args.length > 4 && args[0].equalsIgnoreCase("money") && args[1].equalsIgnoreCase("take")
+                && args[args.length - 1].startsWith("-")) {
+            return Stream.of("-then", "-else")
+                    .filter(s -> startsWithIgnoreCase(s, args[args.length - 1]))
                     .collect(Collectors.toList());
         }
 
@@ -148,10 +158,15 @@ public class AzLinkCommand {
     }
 
     public void editMoney(CommandSender sender, String[] args) throws NumberFormatException {
+        if (args.length > 1 && args[1].equalsIgnoreCase("take")) {
+            takeMoney(sender, args);
+            return;
+        }
+
         MoneyAction action;
 
         if (args.length < 4 || (action = MoneyAction.fromString(args[1])) == null) {
-            sender.sendMessage(TextComponent.text("Usage: /azlink money <add|remove|set> <player> <amount> [reason]", TextColor.RED));
+            sender.sendMessage(TextComponent.text("Usage: /azlink money <add|remove|set|take> <player> <amount> [reason]", TextColor.RED));
             return;
         }
 
@@ -186,6 +201,124 @@ public class AzLinkCommand {
                 editMoney(sender, fetchedUser.get(), moneyAction, amount, reason);
             } else {
                 sendUnknownPlayer(sender, name);
+            }
+        });
+    }
+
+    /**
+     * /azlink money take &lt;player&gt; &lt;amount&gt; [reason] [-then &lt;command&gt;] [-else &lt;command&gt;]
+     * <p>
+     * Takes exactly the amount or nothing, then runs the {@code -then} command (paid) or the {@code -else} command (not
+     * paid, whatever the cause) from the console, on the main thread of the server, after the answer of the website.
+     */
+    private void takeMoney(CommandSender sender, String[] args) throws NumberFormatException {
+        if (args.length < 4) {
+            sender.sendMessage(TextComponent.text(TAKE_USAGE, TextColor.RED));
+            return;
+        }
+
+        double amount = Double.parseDouble(args[3]);
+
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+            sender.sendMessage(TextComponent.text("The amount must be positive.", TextColor.RED));
+            return;
+        }
+
+        StringBuilder reasonText = new StringBuilder();
+        StringBuilder thenCommand = new StringBuilder();
+        StringBuilder elseCommand = new StringBuilder();
+        StringBuilder current = reasonText;
+
+        for (int i = 4; i < args.length; i++) {
+            if (args[i].equalsIgnoreCase("-then")) {
+                current = thenCommand.length() == 0 ? thenCommand : new StringBuilder();
+                continue;
+            }
+
+            if (args[i].equalsIgnoreCase("-else")) {
+                current = elseCommand.length() == 0 ? elseCommand : new StringBuilder();
+                continue;
+            }
+
+            if (current.length() > 0) {
+                current.append(' ');
+            }
+
+            current.append(args[i]);
+        }
+
+        String name = args[2];
+        MoneyReason reason = MoneyReason.of(sender, reasonText.toString());
+        String then = thenCommand.toString();
+        String otherwise = elseCommand.toString();
+
+        Optional<UserInfo> user = this.plugin.getUserManager().getUserByName(name);
+
+        if (user.isPresent()) {
+            takeMoney(sender, user.get(), amount, reason, then, otherwise);
+            return;
+        }
+
+        if (!isOnline(name)) {
+            sendUnknownPlayer(sender, name);
+            runConsoleCommand(otherwise);
+            return;
+        }
+
+        // The player may have joined after the last data fetch, refresh the users before giving up
+        this.plugin.fetch().whenComplete((v, ex) -> {
+            Optional<UserInfo> fetchedUser = this.plugin.getUserManager().getUserByName(name);
+
+            if (fetchedUser.isPresent()) {
+                takeMoney(sender, fetchedUser.get(), amount, reason, then, otherwise);
+            } else {
+                sendUnknownPlayer(sender, name);
+                runConsoleCommand(otherwise);
+            }
+        });
+    }
+
+    private void takeMoney(CommandSender sender, UserInfo user, double amount, MoneyReason reason, String then, String otherwise) {
+        this.plugin.getUserManager().takeMoney(user, amount, reason).thenAccept(result -> {
+            if (result.isPaid()) {
+                sender.sendMessage(TextComponent.text("Took " + amount + " from " + user.getName() + ".", TextColor.GREEN));
+                sender.sendMessage(TextComponent.text("New balance: " + result.getBalance(), TextColor.GREEN));
+                runConsoleCommand(then);
+                return;
+            }
+
+            if (result.getError() != null) {
+                sender.sendMessage(TextComponent.text("Unable to take money, nothing is considered paid: " + result.getError(), TextColor.RED));
+            } else {
+                String refund = result.getTaken() > 0
+                        ? "nothing kept (" + result.getTaken() + " taken, " + result.getRefunded() + " given back)"
+                        : "nothing was taken";
+                sender.sendMessage(TextComponent.text(user.getName() + " does not have " + amount + ", " + refund + ".", TextColor.RED));
+                sender.sendMessage(TextComponent.text("Balance: " + result.getBalance(), TextColor.RED));
+            }
+
+            runConsoleCommand(otherwise);
+        });
+    }
+
+    private void runConsoleCommand(String command) {
+        if (command == null || command.trim().isEmpty()) {
+            return;
+        }
+
+        String toRun = command.trim();
+
+        if (toRun.startsWith("/")) {
+            toRun = toRun.substring(1);
+        }
+
+        String line = toRun;
+
+        this.plugin.getScheduler().executeSync(() -> {
+            try {
+                this.plugin.getPlatform().dispatchConsoleCommand(line);
+            } catch (RuntimeException e) {
+                this.plugin.getLogger().error("Error while running '" + line + "' after /azlink money take", e);
             }
         });
     }
@@ -231,6 +364,7 @@ public class AzLinkCommand {
         sender.sendMessage(TextComponent.text("- /azlink port <port>", TextColor.DARK_GRAY));
         sender.sendMessage(TextComponent.text("- /azlink status", TextColor.DARK_GRAY));
         sender.sendMessage(TextComponent.text("- /azlink money <add|remove|set> <player> <amount> [reason]", TextColor.DARK_GRAY));
+        sender.sendMessage(TextComponent.text("- /azlink money take <player> <amount> [reason] [-then <command>] [-else <command>]", TextColor.DARK_GRAY));
     }
 
     private void setup(CommandSender sender, String url, String key) {
